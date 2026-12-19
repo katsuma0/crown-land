@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ontario Crown Land Camping Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#fbfaf6; --ink:#1f2a24; --muted:#5d6b62; --line:#d9d6cb; --accent:#1f7a3d; }
+  html, body { height:100%; margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); }
+  #map { position:absolute; inset:0; background:#dfe7e3; }
+  #panel { position:absolute; z-index:1000; top:10px; left:10px; width:290px; max-height:calc(100% - 40px);
+    overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.18); }
+  #panel header { display:flex; align-items:center; justify-content:space-between; padding:10px 12px; cursor:pointer; }
+  #panel h1 { font-size:15px; margin:0; }
+  #panel header span { color:var(--muted); font-size:12px; }
+  #body { padding:0 12px 12px; }
+  #panel.closed #body { display:none; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
+  label.row { display:flex; align-items:center; gap:8px; padding:3px 0; cursor:pointer; }
+  .sw { width:16px; height:16px; border-radius:3px; border:1px solid rgba(0,0,0,.25); flex:none; }
+  .line { width:16px; height:0; border-top:3px dashed; flex:none; }
+  .note { color:var(--muted); font-size:12px; margin:2px 0 0 0; }
+  #zoomhint { background:#fff4d6; border:1px solid #e6cf8a; border-radius:6px; padding:6px 8px; font-size:12px; margin-top:8px; }
+  input[type=range] { width:100%; }
+  ul { margin:4px 0; padding-left:18px; } li { margin:3px 0; }
+  a { color:var(--accent); }
+  button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
+  .verdict { font-weight:600; padding:5px 8px; border-radius:5px; margin-bottom:6px; }
+  .v-yes { background:#dcf2e1; color:#14532d; } .v-maybe { background:#fff1cc; color:#6b4a00; } .v-no { background:#fbdcdc; color:#7a1717; }
+  .leaflet-popup-content { font-size:13px; margin:12px; min-width:230px; }
+  .leaflet-popup-content dl { margin:6px 0 0; } .leaflet-popup-content dt { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin-top:5px; }
+  .leaflet-popup-content dd { margin:0; }
+  @media (max-width:600px) { #panel { width:calc(100% - 20px); max-height:60%; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <header id="toggle"><h1>Ontario Crown Land</h1><span id="caret">hide ▲</span></header>
+  <div id="body">
+    <p class="note">Tap anywhere on the map to check who holds that spot and whether you can likely camp there.</p>
+    <div id="zoomhint">Zoom in to see private parcels and leases.</div>
+
+    <h2>Layers</h2>
+    <label class="row"><input type="checkbox" data-layer="crown" checked><i class="sw" style="background:#228b3c"></i>Crown land (unpatented)</label>
+    <label class="row"><input type="checkbox" data-layer="patent" checked><i class="sw" style="background:#d2453f"></i>Private / patented land</label>
+    <label class="row"><input type="checkbox" data-layer="disp" checked><i class="sw" style="background:#f08c1e"></i>Leased / permitted Crown land</label>
+    <label class="row"><input type="checkbox" data-layer="parks" checked><i class="sw" style="background:#7b4bb3"></i>Provincial park</label>
+    <label class="row" style="padding-left:21px"><i class="sw" style="background:#1d8fa8"></i>Conservation reserve</label>
+    <label class="row" style="padding-left:21px"><i class="sw" style="background:#6e6e6e"></i>First Nation reserve</label>
+    <label class="row"><input type="checkbox" data-layer="drive" checked><i class="line" style="border-color:#111"></i>3 / 4 / 5 h drive from Markham</label>
+    <h2>Overlay opacity</h2>
+    <input id="opacity" type="range" min="0.15" max="1" step="0.05" value="0.55">
+    <p style="margin:8px 0 0"><button id="locate">Show my location</button></p>
+
+    <h2>Camping rules, in short</h2>
+    <ul>
+      <li><b>Green = Crown land.</b> Canadian residents can camp free for up to 21 days at one site per calendar year. Non-residents usually need a permit.</li>
+      <li><b>Conservation reserves</b> generally follow the same rules.</li>
+      <li><b>Provincial parks</b> need a permit and have their own rules.</li>
+      <li><b>Red, orange, grey</b>: private, leased, or First Nation land. Stay off without permission.</li>
+      <li>Blank areas (most of southern Ontario) have no Crown record. Assume private.</li>
+    </ul>
+    <p class="note">Official rules: <a href="https://www.ontario.ca/page/camping-crown-land" target="_blank" rel="noopener">Camping on Crown land</a> ·
+      <a href="https://www.ontario.ca/page/crown-land-use-policy-atlas" target="_blank" rel="noopener">Crown Land Use Policy Atlas</a> ·
+      <a href="https://www.ontario.ca/page/forest-fires" target="_blank" rel="noopener">Fire bans</a></p>
+    <p class="note">Planning aid only. Boundaries are approximate, local closures and restrictions are not shown, and green also covers lake beds. Check signs and the policy atlas before you set up. Drive times are free-flow estimates.</p>
+    <p class="note">Data: Land Information Ontario (Ontario Ministry of Natural Resources), Open Government Licence – Ontario. Routing: OSRM / OpenStreetMap.</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const LIO = 'https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/';
+const MARKHAM = [43.856, -79.337];
+const PARCEL_ZOOM = 10;   // parcel layers are drawn live from this zoom up
+
+const map = L.map('map', { minZoom: 5, maxZoom: 17, zoomControl: false }).setView([45.0, -79.2], 8);
+L.control.zoom({ position: 'topright' }).addTo(map);
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+
+const base = {
+  'Street': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }),
+  'Topo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)' }),
+  'Satellite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery © Esri and contributors' }),
+};
+base.Street.addTo(map);
+L.control.layers(base, null, { position: 'topright', collapsed: false }).addTo(map);
+map.attributionControl.addAttribution('Land data © King\'s Printer for Ontario (LIO)');
+
+// ---- Live layers rendered by the Ontario map service with our own colours ----
+const fill = c => ({ type: 'esriSFS', style: 'esriSFSSolid', color: c, outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } });
+const simple = c => ({ type: 'simple', symbol: fill(c) });
+const dyn = (id, mapLayerId, renderer) => ({ id, source: { type: 'mapLayer', mapLayerId }, drawingInfo: { renderer } });
+
+const LioLayer = L.TileLayer.extend({
+  initialize(service, layers, opts) {
+    this._svc = LIO + service + '/MapServer/export';
+    this._dyn = encodeURIComponent(JSON.stringify(layers));
+    L.TileLayer.prototype.initialize.call(this, '', Object.assign({ tileSize: 512, zoomOffset: -1, pane: 'land', updateWhenIdle: true, keepBuffer: 1 }, opts));
+  },
+  getTileUrl(c) {
+    const R = 20037508.342789244, s = 2 * R / Math.pow(2, c.z + this.options.zoomOffset);
+    const bbox = [-R + c.x * s, R - (c.y + 1) * s, -R + (c.x + 1) * s, R - c.y * s].join(',');
+    return `${this._svc}?bbox=${bbox}&bboxSR=3857&imageSR=3857&size=512,512&dynamicLayers=${this._dyn}&format=png8&transparent=true&f=image`;
+  },
+});
+
+map.createPane('land').style.zIndex = 350;
+const GREEN = [34, 139, 60, 255];
+const layers = {
+  crown: L.layerGroup([
+    L.tileLayer('tiles/crown/{z}/{x}/{y}.png', { tileSize: 512, zoomOffset: -1, minZoom: 5, maxZoom: PARCEL_ZOOM - 1, pane: 'land', bounds: [[41.6, -95.3], [56.95, -74.2]] }),
+    new LioLayer('LIO_Open08', [dyn(1, 34, simple(GREEN))], { minZoom: PARCEL_ZOOM }),
+  ]),
+  patent: new LioLayer('LIO_Open08', [dyn(1, 35, {
+    type: 'uniqueValue', field1: 'TITLE_HOLDER_TYPE', defaultSymbol: fill([210, 69, 63, 255]),
+    uniqueValueInfos: [{ value: 'Private', symbol: fill([210, 69, 63, 255]) }],
+  })], { minZoom: PARCEL_ZOOM }),
+  disp: new LioLayer('LIO_Open08', [dyn(1, 33, simple([240, 140, 30, 255]))], { minZoom: PARCEL_ZOOM }),
+  parks: new LioLayer('LIO_Open03', [
+    dyn(1, 12, simple([110, 110, 110, 255])),
+    dyn(2, 2, simple([29, 143, 168, 255])),
+    dyn(3, 4, simple([123, 75, 179, 255])),
+  ], { minZoom: 7 }),
+  drive: L.layerGroup(),
+};
+
+// Drive-time contours
+fetch('data/drive_time.geojson').then(r => r.json()).then(gj => {
+  L.geoJSON(gj, {
+    style: f => ({ color: '#111', weight: f.properties.hours === 5 ? 3 : 1.5, dashArray: f.properties.hours === 5 ? '8 6' : '3 6', opacity: 0.85, fill: false }),
+    onEachFeature: (f, l) => l.bindTooltip(`~${f.properties.hours} h drive from Markham`, { sticky: true }),
+  }).addTo(layers.drive);
+  L.circleMarker(MARKHAM, { radius: 6, color: '#111', fillColor: '#fff', fillOpacity: 1, weight: 2 }).bindTooltip('Markham').addTo(layers.drive);
+});
+
+// Layer toggles, opacity, hint
+const opacityEl = document.getElementById('opacity');
+function setOpacity() { map.getPane('land').style.opacity = opacityEl.value; }
+opacityEl.addEventListener('input', setOpacity); setOpacity();
+document.querySelectorAll('input[data-layer]').forEach(cb => {
+  const l = layers[cb.dataset.layer];
+  const sync = () => cb.checked ? l.addTo(map) : map.removeLayer(l);
+  cb.addEventListener('change', sync); sync();
+});
+const hint = document.getElementById('zoomhint');
+function onZoom() { hint.style.display = map.getZoom() < PARCEL_ZOOM ? '' : 'none'; }
+map.on('zoomend', onZoom); onZoom();
+
+const panel = document.getElementById('panel');
+document.getElementById('toggle').addEventListener('click', () => {
+  panel.classList.toggle('closed');
+  document.getElementById('caret').textContent = panel.classList.contains('closed') ? 'show ▼' : 'hide ▲';
+});
+if (window.innerWidth < 600) document.getElementById('toggle').click();
+
+document.getElementById('locate').addEventListener('click', () => map.locate({ setView: true, maxZoom: 12 }));
+let me;
+map.on('locationfound', e => { if (me) me.remove(); me = L.circleMarker(e.latlng, { radius: 7, color: '#fff', fillColor: '#1a73e8', fillOpacity: 1, weight: 2 }).addTo(map); });
+map.on('locationerror', () => alert('Could not get your location.'));
+
+// ---- Click to identify ----
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function query(service, id, fields, ll) {
+  const p = new URLSearchParams({ geometry: `${ll.lng},${ll.lat}`, geometryType: 'esriGeometryPoint', inSR: 4326,
+    spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: false, f: 'json' });
+  return fetch(`${LIO}${service}/MapServer/${id}/query?${p}`).then(r => r.json())
+    .then(j => { if (j.error) throw new Error(j.error.message); return (j.features || []).map(f => f.attributes); });
+}
+let clickSeq = 0;
+map.on('click', async e => {
+  const seq = ++clickSeq, ll = e.latlng;
+  const popup = L.popup({ maxWidth: 320 }).setLatLng(ll).setContent('Checking land records…').openOn(map);
+  const res = await Promise.allSettled([
+    query('LIO_Open08', 34, 'OGF_ID,LOCATION_DESCR', ll),
+    query('LIO_Open08', 35, 'TITLE_HOLDER_TYPE,CROWN_RESERVATION_TYPE', ll),
+    query('LIO_Open08', 33, 'CLASS_SUBTYPE,PURPOSE_OF_DISPOSITION,SITE_NAME', ll),
+    query('LIO_Open03', 4, 'PROTECTED_AREA_NAME_ENG,PROVINCIAL_PARK_CLASS_ENG,OPERATING_STATUS_IND', ll),
+    query('LIO_Open03', 2, 'PROTECTED_AREA_NAME_ENG', ll),
+    query('LIO_Open03', 12, 'OFFICIAL_NAME', ll),
+    query('LIO_Open06', 5, 'POLICY_IDENT,DESIGNATION_ENG,NAME_ENG,CATEGORY_ENG', ll),
+  ]);
+  if (seq !== clickSeq) return;
+  const failed = res.some(r => r.status === 'rejected');
+  const [crown, patent, disp, park, cr, fn, clupa] = res.map(r => r.status === 'fulfilled' ? r.value : []);
+
+  let cls, verdict, why;
+  if (fn.length) { cls = 'no'; verdict = 'No – First Nation reserve'; why = `${fn[0].OFFICIAL_NAME || 'Reserve land'}. Not Crown land; permission from the community is required.`; }
+  else if (park.length) { cls = 'maybe'; verdict = 'Provincial park – permit needed';
+    why = `${park[0].PROTECTED_AREA_NAME_ENG}${park[0].PROVINCIAL_PARK_CLASS_ENG ? ' (' + park[0].PROVINCIAL_PARK_CLASS_ENG + ' class)' : ''}. Camping only under park rules. ${park[0].OPERATING_STATUS_IND === 'No' ? 'This is a non-operating park, so there are no facilities; check its rules with Ontario Parks.' : ''}`; }
+  else if (patent.length) { cls = 'no'; verdict = 'No – patented land';
+    why = `Title holder: ${patent[0].TITLE_HOLDER_TYPE || 'unknown'}. Not open for camping without the owner's permission.`; }
+  else if (disp.length) { cls = 'no'; verdict = 'Avoid – Crown land under lease or permit';
+    why = `${disp[0].CLASS_SUBTYPE || 'Disposition'}${disp[0].PURPOSE_OF_DISPOSITION ? ', ' + disp[0].PURPOSE_OF_DISPOSITION : ''}${disp[0].SITE_NAME ? ' – ' + disp[0].SITE_NAME : ''}. Someone else holds rights here.`; }
+  else if (cr.length) { cls = 'yes'; verdict = 'Likely yes – conservation reserve';
+    why = `${cr[0].PROTECTED_AREA_NAME_ENG}. Crown land camping rules (21 days) generally apply; check for site-specific restrictions.`; }
+  else if (crown.length) { cls = 'yes'; verdict = 'Likely yes – Crown land';
+    why = 'Unpatented Crown land with no lease, park or reserve recorded here. Free camping up to 21 days for Canadian residents.'; }
+  else { cls = 'no'; verdict = 'No Crown land record'; why = 'Nothing on file here. Treat it as private, municipal or federal land.'; }
+  if (failed) { cls = 'maybe'; verdict = 'Incomplete – ' + verdict; why = 'Some Ontario land records did not respond, so this answer may be wrong. Tap again to retry. ' + why; }
+
+  const c = clupa[0];
+  const policy = c ? `${esc(c.DESIGNATION_ENG || 'Unknown')}${c.CATEGORY_ENG ? ' – ' + esc(c.CATEGORY_ENG) : ''}${c.NAME_ENG ? ': ' + esc(c.NAME_ENG) : ''} (policy ${esc(c.POLICY_IDENT)})` : 'Outside the Crown land use planning area';
+  const pos = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
+  popup.setContent(`<div class="verdict v-${cls}">${esc(verdict)}</div>${esc(why)}
+    <dl><dt>Land use policy area</dt><dd>${policy}</dd>
+    <dt>Coordinates</dt><dd>${pos} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${ll.lat},${ll.lng}">Directions</a></dd></dl>`);
+});
+</script>
+</body>
+</html>
