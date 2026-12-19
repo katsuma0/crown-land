@@ -8,6 +8,7 @@ Interactive map for finding Crown land in Ontario where you can camp, with 3 / 4
 - **Purple / teal / grey**: provincial parks, conservation reserves, First Nation reserves
 
 - **Blue dots**: road-access fishing launches with open Crown land around them, with the fish recorded in that lake
+- **Gold dots**: recently stocked lakes with Crown land on the shore, with species, seasons and limits, eating advisories, and how close a road gets (fish data from [on-fish-data](https://github.com/katsuma0/on-fish-data)). Filter by species or drive-up access.
 
 Tap anywhere on the map for a verdict on that spot and its land use policy area.
 
@@ -20,6 +21,7 @@ Repo **Settings → Pages → Deploy from a branch → `main` / root**. The site
 - `index.html`: Leaflet map. From zoom 10 up, parcels are drawn live by the Land Information Ontario (LIO) map service, so they stay current.
 - `tiles/crown/`: pre-rendered province-wide overview of Crown land for low zooms (`scripts/build_tiles.py`).
 - `data/fishing_spots.geojson`: fishing access points with Crown land around them, joined to fish species and stocking records (`scripts/build_fishing_spots.py`).
+- `data/stocked_lakes.json`: stocked lakes with Crown shoreline and road reach (`scripts/build_stocked_lakes.py`, reads the on-fish-data exports).
 - `data/drive_time.geojson`: drive-time contours from Markham (`scripts/build_drive_time.py`, OSRM on OpenStreetMap data).
 
 ## Data and caveats

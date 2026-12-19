@@ -25,6 +25,8 @@
   input[type=range] { width:100%; }
   ul { margin:4px 0; padding-left:18px; } li { margin:3px 0; }
   a { color:var(--accent); }
+  select { font:inherit; width:100%; padding:4px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  #picks { margin:4px 0; padding-left:22px; } #picks li { cursor:pointer; } #picks li:hover { color:var(--accent); } #picks small { color:var(--muted); }
   button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
   .verdict { font-weight:600; padding:5px 8px; border-radius:5px; margin-bottom:6px; }
   .v-yes { background:#dcf2e1; color:#14532d; } .v-maybe { background:#fff1cc; color:#6b4a00; } .v-no { background:#fbdcdc; color:#7a1717; }
@@ -49,8 +51,14 @@
     <label class="row"><input type="checkbox" data-layer="parks" checked><i class="sw" style="background:#7b4bb3"></i>Provincial park</label>
     <label class="row" style="padding-left:21px"><i class="sw" style="background:#1d8fa8"></i>Conservation reserve</label>
     <label class="row" style="padding-left:21px"><i class="sw" style="background:#6e6e6e"></i>First Nation reserve</label>
-    <label class="row"><input type="checkbox" data-layer="spots" checked><i class="sw" style="background:#1565c0;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #1565c0"></i>Park + fish + camp spots</label>
+    <label class="row"><input type="checkbox" data-layer="lakes" checked><i class="sw" style="background:#f2b705;border-radius:50%;border:2px solid #3b2f00"></i>Stocked lakes with Crown shore</label>
+    <label class="row"><input type="checkbox" data-layer="spots" checked><i class="sw" style="background:#1565c0;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #1565c0"></i>Boat launches by Crown land</label>
     <label class="row"><input type="checkbox" data-layer="drive" checked><i class="line" style="border-color:#111"></i>3 / 4 / 5 h drive from Markham</label>
+    <h2>Stocked lakes</h2>
+    <select id="species" aria-label="Stocked species"><option value="">Any stocked species</option></select>
+    <label class="row"><input type="checkbox" id="driveup">Road reaches the Crown shore (within 100 m)</label>
+    <p class="note" id="lakecount"></p>
+    <ol id="picks"></ol>
     <h2>Overlay opacity</h2>
     <input id="opacity" type="range" min="0.15" max="1" step="0.05" value="0.55">
     <p style="margin:8px 0 0"><button id="locate">Show my location</button></p>
@@ -67,7 +75,7 @@
       <a href="https://www.ontario.ca/page/crown-land-use-policy-atlas" target="_blank" rel="noopener">Crown Land Use Policy Atlas</a> ·
       <a href="https://www.ontario.ca/page/forest-fires" target="_blank" rel="noopener">Fire bans</a></p>
     <p class="note">Planning aid only. Boundaries are approximate, local closures and restrictions are not shown, and green also covers lake beds. Check signs and the policy atlas before you set up. Drive times are free-flow estimates.</p>
-    <p class="note">Data: Land Information Ontario (Ontario Ministry of Natural Resources), Open Government Licence – Ontario. Routing: OSRM / OpenStreetMap.</p>
+    <p class="note">Land data: Land Information Ontario (Ontario Ministry of Natural Resources). Fish data: <a href="https://github.com/katsuma0/on-fish-data" target="_blank" rel="noopener">on-fish-data</a>, built from Ontario open data. Contains information licensed under the Open Government Licence – Ontario. Always check the <a href="https://www.ontario.ca/document/ontario-fishing-regulations-summary" target="_blank" rel="noopener">fishing regulations</a>. Routing: OSRM / OpenStreetMap.</p>
   </div>
 </div>
 
@@ -127,6 +135,7 @@ const layers = {
   ], { minZoom: 7 }),
   drive: L.layerGroup(),
   spots: L.layerGroup(),
+  lakes: L.layerGroup(),
 };
 
 // Drive-time contours
@@ -157,6 +166,55 @@ fetch('data/fishing_spots.geojson').then(r => r.json()).then(gj => {
     },
   }).addTo(layers.spots);
 });
+
+// Recently stocked lakes with Crown land on the shore (fish data: github.com/katsuma0/on-fish-data)
+let lakeData = { lakes: [], regs: {} };
+const speciesEl = document.getElementById('species'), driveupEl = document.getElementById('driveup');
+const driveUp = l => l.crownRoad !== null && l.crownRoad <= 100;
+const rank = l => l.score + l.crown / 4 + (driveUp(l) ? 40 : 0) + (l.parking ? 5 : 0);
+function lakePopup(l) {
+  const regs = lakeData.regs[l.fmz] || {};
+  const stocked = l.stocked.map(([sp, yr, n]) => `<b>${esc(sp)}</b>: ${n.toLocaleString()} fish in the last 10 years, last in ${yr}`).join('<br>');
+  const rules = l.stocked.filter(([sp]) => regs[sp]).map(([sp]) => `${esc(sp)}: ${esc(regs[sp][0])}; limit ${esc(regs[sp][1])} (sport) / ${esc(regs[sp][2])} (conservation)`).join('<br>');
+  const road = l.crownRoad !== null ? (l.crownRoad <= l.res ? 'A road touches Crown land at the water\'s edge' : `A road touches Crown land about ${l.crownRoad} m from the water`)
+    : l.road !== null ? `Nearest road is about ${l.road} m from the water, but not on Crown land` : 'No mapped road nearby. Walk or paddle in';
+  return `<div class="verdict v-yes">${esc(l.name)} · grade ${esc(l.grade)}</div>
+    ${l.township ? esc(l.township) + ' Township · ' : ''}about ${l.hours} h from Markham${l.area ? ' · ' + l.area + ' ha' : ''}${l.depth ? ' · ' + l.depth + ' m deep' : ''}
+    <dl><dt>Stocked</dt><dd>${stocked || 'Yes, recently'}</dd>
+    ${l.sport ? `<dt>Sport fish on record</dt><dd>${esc(l.sport)}</dd>` : ''}
+    ${rules ? `<dt>Zone ${esc(l.fmz)} season and limits</dt><dd>${rules}</dd>` : ''}
+    ${l.exceptions || l.sanctuary ? `<dt>Heads up</dt><dd>This water has its own ${l.sanctuary ? 'sanctuary or ' : ''}exception rules that override the zone rules. Check the regulations.</dd>` : ''}
+    <dt>Getting there</dt><dd>${road}${l.launches ? ` · ${l.launches} mapped launch${l.launches > 1 ? 'es' : ''}${l.parking ? ' with parking' : ''}` : ''}</dd>
+    <dt>Crown land on the shore</dt><dd>${l.crown}% of the land within 250 m of the water</dd>
+    ${l.meals !== null ? `<dt>Eating advisory</dt><dd>Average ${l.meals} meals a month across tested fish</dd>` : ''}
+    <dt>Coordinates</dt><dd>${l.lat}, ${l.lon} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lon}">Directions</a> · <a target="_blank" rel="noopener" href="https://katsuma0.github.io/on-fish-data/">Fish finder</a></dd></dl>
+    <p class="note">Tap the green on the shore to confirm the spot you pitch on is Crown land.</p>`;
+}
+function drawLakes() {
+  layers.lakes.clearLayers();
+  const sp = speciesEl.value;
+  const shown = lakeData.lakes.filter(l => (!sp || l.stocked.some(s => s[0] === sp)) && (!driveupEl.checked || driveUp(l)));
+  shown.forEach(l => {
+    l.marker = L.circleMarker([l.lat, l.lon], { radius: driveUp(l) ? 7 : 5, color: '#3b2f00', weight: 1.5, fillColor: '#f2b705', fillOpacity: 1 })
+      .on('click', L.DomEvent.stopPropagation).bindPopup(() => lakePopup(l), { maxWidth: 330 }).addTo(layers.lakes);
+  });
+  const b = map.getBounds(), inView = shown.filter(l => b.contains([l.lat, l.lon])).sort((x, y) => rank(y) - rank(x));
+  document.getElementById('lakecount').textContent = `${inView.length} in view (${shown.length} total). Top picks in view:`;
+  const ol = document.getElementById('picks'); ol.innerHTML = '';
+  inView.slice(0, 10).forEach(l => {
+    const li = document.createElement('li');
+    li.innerHTML = `${esc(l.name)} <small>${esc(l.stocked.map(s => s[0]).join(', '))} · ${l.hours} h${driveUp(l) ? ' · drive-up' : ''}</small>`;
+    li.onclick = () => { if (!map.hasLayer(layers.lakes)) return; map.setView([l.lat, l.lon], Math.max(map.getZoom(), 13)); l.marker.openPopup(); };
+    ol.appendChild(li);
+  });
+}
+fetch('data/stocked_lakes.json').then(r => r.json()).then(d => {
+  lakeData = d;
+  [...new Set(d.lakes.flatMap(l => l.stocked.map(s => s[0])))].sort().forEach(sp => speciesEl.add(new Option(sp, sp)));
+  drawLakes();
+});
+speciesEl.addEventListener('change', drawLakes); driveupEl.addEventListener('change', drawLakes);
+map.on('moveend', () => { if (!map._popup) drawLakes(); });
 
 // Layer toggles, opacity, hint
 const opacityEl = document.getElementById('opacity');
